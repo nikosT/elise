@@ -62,6 +62,7 @@ class StragglerTest(unittest.TestCase):
 
     def test_inactive_portion_relaxes_interference_without_releasing_cores(self):
         a = self.add(0, "A", ("h0", "h1"))
+        a.max_speedup = 1.5  # Match setup_preloaded_jobs' heatmap maximum.
         b = self.add(1, "B", ("h0",))
         self.add(2, "C", ("h1",), work=1000)
         self.db.heatmap = {
@@ -155,6 +156,28 @@ class StragglerTest(unittest.TestCase):
         self.assertEqual(a.current_state, JobState.ABORTED)
         self.assertAlmostEqual(a.finish_time, 20)
         self.assertNotIn(a.get_signature(), self.hosts["h0"].jobs)
+
+    def test_missing_pair_uses_average(self):
+        a = self.add(0, "A", ("h0",))
+        self.add(1, "B", ("h0",), work=1000)
+        a.avg_speedup = 0.75
+        self.db.heatmap = {"A": {}, "B": {"A": 1.0}}
+        self.engine.goto_next_sim_state()
+        self.assertAlmostEqual(a.finish_time, 100 / 0.75)
+
+    def test_zero_wall_time_expires_immediately(self):
+        a = self.add(0, "A", ("h0",), wall=0)
+        self.engine.goto_next_sim_state()
+        self.assertEqual(a.current_state, JobState.ABORTED)
+        self.assertEqual(a.finish_time, 0)
+        self.assertFalse(self.cluster.execution_list)
+
+    def test_zero_work_finishes_without_advancing_clock(self):
+        a = self.add(0, "A", ("h0",), work=0)
+        self.engine.goto_next_sim_state()
+        self.assertEqual(a.current_state, JobState.FINISHED)
+        self.assertEqual(a.finish_time, 0)
+        self.assertFalse(self.cluster.execution_list)
 
     def test_deepcopy_independent_work(self):
         a = self.add(0, "A", ("h0",))

@@ -168,7 +168,7 @@ class ComputeEngine:
             neighbor = executing_jobs.get(signature)
             if neighbor is None or neighbor.host_remaining_work.get(hostname, 0) <= 0:
                 continue
-            pair_speedup = self.db.heatmap[job.job_name][neighbor.job_name]
+            pair_speedup = self.db.heatmap.get(job.job_name, {}).get(neighbor.job_name)
             if pair_speedup is None:
                 pair_speedup = job.avg_speedup
             speedup = min(speedup, pair_speedup)
@@ -186,10 +186,7 @@ class ComputeEngine:
             executing_jobs = {
                 other.get_signature(): other for other in self.cluster.execution_list
             }
-        if not job.host_remaining_work and job.assigned_hosts:
-            job.host_remaining_work = {
-                host: float(job.remaining_time) for host in job.assigned_hosts
-            }
+        # Local work is initialized at deployment, never during rate calculation.
 
         job.host_speedups = {}
         remaining = 0.0
@@ -303,6 +300,8 @@ class ComputeEngine:
         # at rates derived from the same instantaneous interference state.
         for job in self.cluster.execution_list:
             self.calculate_job_rem_time(job, executing_jobs)
+            if not job.host_speedups:
+                min_step = 0.0
             for hostname, work in job.host_remaining_work.items():
                 if work > 0:
                     min_step = min(min_step, work / job.host_speedups[hostname])
@@ -311,8 +310,7 @@ class ComputeEngine:
                 job.start_time + job.wall_time * (1 + self.wall_time_ratio)
                 - self.cluster.makespan
             )
-            if until_deadline > 0:
-                min_step = min(min_step, until_deadline)
+            min_step = min(min_step, max(0.0, until_deadline))
 
         for job in self.db.preloaded_queue:
             until_arrival = job.submit_time - self.cluster.makespan
@@ -325,7 +323,7 @@ class ComputeEngine:
                 raise RuntimeError("Jobs queued but none can advance")
             return
 
-        assert min_step > 0
+        assert min_step >= 0
         self.cluster.makespan += min_step
         self.logger.log(evts.CompEngineNextTimeStep, msg=f"{min_step}")
 
