@@ -97,3 +97,24 @@ C4Component
    that would restructure a lot of code to integrate low level details about the
    clusters. (SoftEng)
 5. Optimizing simulation for faster results. (SoftEng)
+
+
+## Straggler-aware co-location timing
+
+The compute engine tracks progress independently on every allocated host of a
+spread MPI job. The job finishes when its **last host** completes. When another
+host finishes early, its ranks become computationally inactive and stop
+interfering with their co-located peers; allocated cores remain reserved
+until the whole MPI job finishes or is aborted.
+
+When no *active* peers remain on a host, the engine reuses the
+existing `job.max_speedup` field, computed by `setup_preloaded_jobs()`
+from the co-location heatmap (with a 1.0 baseline). Unknown **active**
+pairwise measurements continue to use `job.avg_speedup`. No separate
+spread-speedup data model is introduced.
+
+The model assumes equal compact-equivalent work per host, and that local MPI
+ranks waiting for a slower portion impose negligible computational interference.
+No cores are returned early, and rank migration is not modeled.
+`host_completion_times` records local completion events; completion of the
+whole job is recorded normally.
